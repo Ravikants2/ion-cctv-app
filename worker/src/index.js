@@ -1,3 +1,5 @@
+import { authorizeChatRequest, handleDataApi } from './data-api.js';
+
 const MAX_BODY_BYTES = 800_000;
 const MAX_CONTEXT_CHARS = 250_000;
 const MAX_MESSAGE_CHARS = 2_000;
@@ -130,7 +132,7 @@ function jsonResponse(body, status, origin) {
   if (origin) {
     headers['Access-Control-Allow-Origin'] = origin;
     headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS';
-    headers['Access-Control-Allow-Headers'] = 'Content-Type';
+    headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type';
     headers['Access-Control-Max-Age'] = '86400';
   }
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers });
@@ -169,6 +171,11 @@ export default {
       .map(value => value.trim())
       .filter(Boolean);
 
+    const path = new URL(request.url).pathname;
+    if (path.startsWith('/api/') && path !== '/api/chat') {
+      return handleDataApi(request, env, origin, allowedOrigins);
+    }
+
     if (!origin || !allowedOrigins.includes(origin)) {
       return jsonResponse({ error: 'This origin is not allowed.' }, 403);
     }
@@ -179,6 +186,10 @@ export default {
     }
     if (!env.GEMINI_API_KEY) {
       return jsonResponse({ error: 'The Gemini service is not configured.' }, 503, origin);
+    }
+    const authorizationError = await authorizeChatRequest(request, env);
+    if (authorizationError) {
+      return jsonResponse({ error: authorizationError.error }, authorizationError.status, origin);
     }
 
     try {
